@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,14 +23,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.alarm.app.core.util.QrCodeGenerator
-import com.alarm.app.presentation.components.keyboard.AppSheetKeyboardHost
+import com.alarm.app.presentation.components.keyboard.AppOverlayBottomSheet
 import com.alarm.app.presentation.components.keyboard.AppTextField
-import com.alarm.app.presentation.theme.ObsidianSurface
 
 /**
- * Bottom sheet displaying details of a registered QR code, with in-app keyboard renaming.
+ * In-window bottom sheet displaying details of a registered QR code, with Layer-3 keyboard renaming.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QrDetailSheet(
     item: QrCodeItemUiState,
@@ -43,99 +39,97 @@ fun QrDetailSheet(
     var name by remember { mutableStateOf(item.qrCode.name) }
     val context = LocalContext.current
 
-    ModalBottomSheet(
+    AppOverlayBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ObsidianSurface
+        minHeightDp = if (item.qrCode.isGenerated) 0 else 360
     ) {
-        AppSheetKeyboardHost {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                AppTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            AppTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Name") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (item.qrCode.isGenerated) {
+                val bitmap = remember(item.qrCode.value) {
+                    QrCodeGenerator.generate(item.qrCode.value)
+                }
+                bitmap?.let {
+                    Image(
+                        bitmap = it.asImageBitmap(),
+                        contentDescription = "QR Code",
+                        modifier = Modifier.size(200.dp)
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            val saved = QrCodeGenerator.saveQrToGallery(context, it, name)
+                            Toast.makeText(
+                                context,
+                                if (saved) "Saved to gallery" else "Failed to save",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    ) {
+                        Text("Save to Gallery")
+                    }
+                }
+            } else {
+                Text(
+                    text = "Scanned QR Code. No printable preview available.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            if (item.alarmLabels.isNotEmpty()) {
+                Text(
+                    text = "Used by: ${item.alarmLabels.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-
-                if (item.qrCode.isGenerated) {
-                    val bitmap = remember(item.qrCode.value) {
-                        QrCodeGenerator.generate(item.qrCode.value)
-                    }
-                    bitmap?.let {
-                        Image(
-                            bitmap = it.asImageBitmap(),
-                            contentDescription = "QR Code",
-                            modifier = Modifier.size(200.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = {
-                                val saved = QrCodeGenerator.saveQrToGallery(context, it, name)
-                                Toast.makeText(
-                                    context,
-                                    if (saved) "Saved to gallery" else "Failed to save",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        ) {
-                            Text("Save to Gallery")
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Scanned QR Code. No printable preview available.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                if (item.alarmLabels.isNotEmpty()) {
-                    Text(
-                        text = "Used by: ${item.alarmLabels.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-
-                Button(
-                    onClick = {
-                        onRename(item.qrCode.id, name)
-                        onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Save Name")
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Button(
-                    onClick = {
-                        if (item.usageCount > 0) {
-                            Toast.makeText(
-                                context,
-                                "${item.usageCount} alarm(s) will be orphaned.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                        onDelete(item.qrCode.id)
-                        onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete")
-                }
-                Spacer(modifier = Modifier.height(16.dp))
             }
+
+            Button(
+                onClick = {
+                    onRename(item.qrCode.id, name)
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save Name")
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Button(
+                onClick = {
+                    if (item.usageCount > 0) {
+                        Toast.makeText(
+                            context,
+                            "${item.usageCount} alarm(s) will be orphaned.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    onDelete(item.qrCode.id)
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text("Delete")
+            }
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

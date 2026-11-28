@@ -9,6 +9,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -29,7 +30,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -80,7 +84,8 @@ private val KEY_SHAPE = RoundedCornerShape(8.dp)
 
 /**
  * Lightweight, autocorrect-free OLED dark QWERTY keyboard rendered as an independent
- * floating overlay layer with safe-area padding for notched/gesture-bar screens.
+ * Layer-3 overlay with safe-area padding for notched/gesture-bar screens and spacebar
+ * cursor scrubbing.
  */
 @Composable
 fun MinimalQwertyKeyboard(
@@ -93,6 +98,13 @@ fun MinimalQwertyKeyboard(
     var shiftMode by remember { mutableStateOf(ShiftMode.OFF) }
     var layer by remember { mutableStateOf(KeyboardLayer.LETTERS) }
 
+    LaunchedEffect(controller.isVisible) {
+        if (!controller.isVisible) {
+            shiftMode = ShiftMode.OFF
+            layer = KeyboardLayer.LETTERS
+        }
+    }
+
     AnimatedVisibility(
         visible = controller.isVisible,
         enter = slideInVertically(tween(animDuration)) { it } + fadeIn(tween(animDuration)),
@@ -103,11 +115,9 @@ fun MinimalQwertyKeyboard(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(Unit) {
-                    // Consume background taps on the keyboard surface so scrim doesn't dismiss
-                    detectTapGestures { }
+                    detectTapGestures { /* Consume taps on keyboard background */ }
                 }
         ) {
-            // Subtle top lift shadow above the floating keyboard edge
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -116,7 +126,7 @@ fun MinimalQwertyKeyboard(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.65f)
+                                Color.Black.copy(alpha = 0.70f)
                             )
                         )
                     )
@@ -125,13 +135,13 @@ fun MinimalQwertyKeyboard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(TrueBlack.copy(alpha = 0.97f))
+                    .background(TrueBlack.copy(alpha = 0.98f))
                     .windowInsetsPadding(
                         WindowInsets.safeDrawing.only(
                             WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
                         )
                     )
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
             ) {
                 HorizontalDivider(color = HairlineBorderActive)
 
@@ -175,6 +185,7 @@ fun MinimalQwertyKeyboard(
                                 KeyboardLayer.LETTERS
                             }
                         },
+                        onMoveCursor = { delta -> controller.moveCursor(delta) },
                         onBackspace = { controller.backspace() },
                         onDone = { controller.done() }
                     )
@@ -192,6 +203,7 @@ private fun FullQwertyPad(
     onToggleShift: () -> Unit,
     onLockCaps: () -> Unit,
     onToggleLayer: () -> Unit,
+    onMoveCursor: (Int) -> Unit,
     onBackspace: () -> Unit,
     onDone: () -> Unit
 ) {
@@ -203,7 +215,6 @@ private fun FullQwertyPad(
             .padding(top = 6.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        // Row 1: Compact digits
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -219,7 +230,6 @@ private fun FullQwertyPad(
         }
 
         if (layer == KeyboardLayer.LETTERS) {
-            // Row 2: Q..P
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -234,7 +244,6 @@ private fun FullQwertyPad(
                 }
             }
 
-            // Row 3: A..L
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -251,7 +260,6 @@ private fun FullQwertyPad(
                 }
             }
 
-            // Row 4: Shift + Z..M + Backspace
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -276,7 +284,6 @@ private fun FullQwertyPad(
                 )
             }
 
-            // Row 5: ?123 , ' Space . ? Done
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -300,11 +307,10 @@ private fun FullQwertyPad(
                     modifier = Modifier.weight(0.85f),
                     onClick = { onChar("'") }
                 )
-                KeyCap(
-                    label = "space",
-                    fontSizeSp = 12,
+                SpaceKeyCap(
                     modifier = Modifier.weight(3.5f),
-                    onClick = { onChar(" ") }
+                    onSpace = { onChar(" ") },
+                    onMoveCursor = onMoveCursor
                 )
                 KeyCap(
                     label = ".",
@@ -388,11 +394,10 @@ private fun FullQwertyPad(
                     modifier = Modifier.weight(1f),
                     onClick = { onChar(",") }
                 )
-                KeyCap(
-                    label = "space",
-                    fontSizeSp = 12,
+                SpaceKeyCap(
                     modifier = Modifier.weight(4.4f),
-                    onClick = { onChar(" ") }
+                    onSpace = { onChar(" ") },
+                    onMoveCursor = onMoveCursor
                 )
                 KeyCap(
                     label = ".",
@@ -525,6 +530,77 @@ private fun KeyCap(
             color = textColor,
             fontSize = fontSizeSp.sp,
             fontWeight = if (isAction) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SpaceKeyCap(
+    modifier: Modifier = Modifier,
+    onSpace: () -> Unit,
+    onMoveCursor: (Int) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val stepPx = with(density) { 18.dp.toPx() }
+    val latestOnSpace by rememberUpdatedState(onSpace)
+    val latestOnMoveCursor by rememberUpdatedState(onMoveCursor)
+    var pressed by remember { mutableStateOf(false) }
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clip(KEY_SHAPE)
+            .background(if (pressed) CrispWhite.copy(alpha = 0.24f) else ObsidianSurfaceElevated)
+            .border(1.dp, if (pressed) HairlineBorderActive else HairlineBorder, KEY_SHAPE)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            pressed = false
+                        }
+                    },
+                    onTap = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestOnSpace()
+                    }
+                )
+            }
+            .pointerInput(stepPx) {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        dragAccum = 0f
+                        pressed = true
+                    },
+                    onDragEnd = { pressed = false },
+                    onDragCancel = { pressed = false },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragAccum += dragAmount
+                        while (dragAccum >= stepPx) {
+                            dragAccum -= stepPx
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnMoveCursor(1)
+                        }
+                        while (dragAccum <= -stepPx) {
+                            dragAccum += stepPx
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnMoveCursor(-1)
+                        }
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "space",
+            color = CrispWhite.copy(alpha = 0.72f),
+            fontSize = 12.sp,
             maxLines = 1
         )
     }

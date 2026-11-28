@@ -2,8 +2,10 @@ package com.alarm.app.presentation.components.keyboard
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -11,8 +13,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
 
 /**
- * Coordinates the currently focused [AppTextField] with the floating [MinimalQwertyKeyboard] overlay.
- * Replaces the Android system keyboard inside the app so autocorrect and suggestions never run.
+ * Coordinates the currently focused [AppTextField] with the independent Layer-3
+ * [MinimalQwertyKeyboard] overlay inside [MainActivity]'s window.
  */
 @Stable
 class AppKeyboardController {
@@ -26,6 +28,7 @@ class AppKeyboardController {
     private var activeOwnerId: Any? = null
     private var onInsertCallback: ((String) -> Unit)? = null
     private var onBackspaceCallback: (() -> Unit)? = null
+    private var onMoveCursorCallback: ((Int) -> Unit)? = null
     private var onClearCallback: (() -> Unit)? = null
     private var onDoneCallback: (() -> Unit)? = null
 
@@ -34,6 +37,7 @@ class AppKeyboardController {
         numericOnly: Boolean,
         onInsert: (String) -> Unit,
         onBackspace: () -> Unit,
+        onMoveCursor: (Int) -> Unit,
         onClear: () -> Unit,
         onDone: () -> Unit
     ) {
@@ -41,6 +45,7 @@ class AppKeyboardController {
         isNumericOnly = numericOnly
         onInsertCallback = onInsert
         onBackspaceCallback = onBackspace
+        onMoveCursorCallback = onMoveCursor
         onClearCallback = onClear
         onDoneCallback = onDone
         isVisible = true
@@ -60,6 +65,10 @@ class AppKeyboardController {
         onBackspaceCallback?.invoke()
     }
 
+    fun moveCursor(delta: Int) {
+        onMoveCursorCallback?.invoke(delta)
+    }
+
     fun clear() {
         onClearCallback?.invoke()
     }
@@ -74,16 +83,42 @@ class AppKeyboardController {
         activeOwnerId = null
         onInsertCallback = null
         onBackspaceCallback = null
+        onMoveCursorCallback = null
         onClearCallback = null
         onDoneCallback = null
     }
 }
 
-val LocalAppKeyboardController = staticCompositionLocalOf<AppKeyboardController?> { null }
+@Stable
+class AppOverlayEntry(
+    val id: Any,
+    val contentState: State<@Composable () -> Unit>
+)
 
 /**
- * Exposes the current overlaid keyboard height so scrollable containers can add optional
- * bottom clearance without resizing or jumping the window.
+ * Holds active Layer-2 modal overlays (bottom sheets and dialogs) rendered inside the
+ * main edge-to-edge window so Layer-3 [MinimalQwertyKeyboard] floats above all of them.
+ */
+@Stable
+class AppOverlayHostState {
+    val entries = mutableStateListOf<AppOverlayEntry>()
+
+    fun addEntry(entry: AppOverlayEntry) {
+        if (entries.none { it.id === entry.id }) {
+            entries.add(entry)
+        }
+    }
+
+    fun removeEntry(id: Any) {
+        entries.removeAll { it.id === id }
+    }
+}
+
+val LocalAppKeyboardController = staticCompositionLocalOf<AppKeyboardController?> { null }
+val LocalAppOverlayHostState = staticCompositionLocalOf<AppOverlayHostState?> { null }
+
+/**
+ * Exposes the current overlaid keyboard height so scrollable lists can provide bottom scroll clearance.
  */
 val LocalAppKeyboardHeightDp = compositionLocalOf { 0.dp }
 

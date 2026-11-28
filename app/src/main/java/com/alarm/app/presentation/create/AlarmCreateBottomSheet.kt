@@ -23,7 +23,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -47,8 +47,9 @@ import com.alarm.app.domain.model.Alarm
 import com.alarm.app.domain.model.QrCode
 import com.alarm.app.presentation.components.formatAlarmTime
 import com.alarm.app.presentation.components.keyboard.AppKeyboardDialog
-import com.alarm.app.presentation.components.keyboard.AppSheetKeyboardHost
+import com.alarm.app.presentation.components.keyboard.AppOverlayBottomSheet
 import com.alarm.app.presentation.components.keyboard.AppTextField
+import com.alarm.app.presentation.components.keyboard.LocalAppKeyboardController
 import com.alarm.app.presentation.theme.HairlineBorder
 import com.alarm.app.presentation.theme.ObsidianSurface
 import com.alarm.app.presentation.theme.ObsidianSurfaceElevated
@@ -96,6 +97,8 @@ fun AlarmCreateBottomSheet(
     )
 
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalAppKeyboardController.current
     var ringtoneUri by remember { mutableStateOf(existingAlarm?.ringtoneUri) }
     var ringtoneTitle by remember { mutableStateOf("Default") }
 
@@ -127,12 +130,10 @@ fun AlarmCreateBottomSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = ObsidianSurface
+    AppOverlayBottomSheet(
+        onDismissRequest = onDismiss
     ) {
-        AppSheetKeyboardHost {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
             Text(
                 text = if (existingAlarm == null) "New Alarm" else "Edit Alarm",
                 style = MaterialTheme.typography.headlineSmall
@@ -141,7 +142,11 @@ fun AlarmCreateBottomSheet(
             Spacer(modifier = Modifier.height(12.dp))
 
             Surface(
-                onClick = { showTimePicker = true },
+                onClick = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    showTimePicker = true
+                },
                 color = ObsidianSurfaceElevated,
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(1.dp, HairlineBorder),
@@ -203,6 +208,8 @@ fun AlarmCreateBottomSheet(
                 FilterChip(
                     selected = false,
                     onClick = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
                         newGroupName = ""
                         showNewGroupDialog = true
                     },
@@ -218,7 +225,11 @@ fun AlarmCreateBottomSheet(
                 value = selectedQrCode?.name
                     ?: existingQrName
                     ?: if (existingQrId != -1) "Loading..." else "Select QR code",
-                onClick = { showQrPicker = true }
+                onClick = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    showQrPicker = true
+                }
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -227,6 +238,8 @@ fun AlarmCreateBottomSheet(
                 label = "Ringtone",
                 value = ringtoneTitle,
                 onClick = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
                     val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
                         putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
                         putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
@@ -274,8 +287,7 @@ fun AlarmCreateBottomSheet(
                 Text("Save Alarm")
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-        }
+            Spacer(modifier = Modifier.height(18.dp))
         }
     }
 

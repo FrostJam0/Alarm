@@ -93,6 +93,11 @@ fun AppTextField(
                     latestOnValueChange(nextText)
                 }
             },
+            onMoveCursor = { delta ->
+                val current = tfvState.value
+                val target = (current.selection.end + delta).coerceIn(0, current.text.length)
+                tfvState.value = current.copy(selection = TextRange(target))
+            },
             onClear = {
                 tfvState.value = TextFieldValue(text = "", selection = TextRange(0))
                 latestOnValueChange("")
