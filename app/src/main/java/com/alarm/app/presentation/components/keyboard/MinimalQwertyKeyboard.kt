@@ -1,14 +1,14 @@
 package com.alarm.app.presentation.components.keyboard
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -16,15 +16,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +37,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -72,8 +76,11 @@ private val SYMBOLS_ROW_1 = listOf("@", "#", "$", "%", "&", "-", "+", "(", ")", 
 private val SYMBOLS_ROW_2 = listOf("*", "\"", "'", ":", ";", "!", "?", "_", "=", "\\")
 private val SYMBOLS_ROW_3 = listOf("~", "^", "[", "]", "{", "}", "<", ">", "|")
 
+private val KEY_SHAPE = RoundedCornerShape(8.dp)
+
 /**
- * Lightweight, autocorrect-free OLED dark QWERTY keyboard rendered inline inside the app.
+ * Lightweight, autocorrect-free OLED dark QWERTY keyboard rendered as an independent
+ * floating overlay layer with safe-area padding for notched/gesture-bar screens.
  */
 @Composable
 fun MinimalQwertyKeyboard(
@@ -81,68 +88,97 @@ fun MinimalQwertyKeyboard(
     modifier: Modifier = Modifier
 ) {
     val visualConfig = LocalAppVisualConfig.current
-    val animDuration = if (visualConfig.isEnhancedAnimations) 180 else 60
+    val animDuration = if (visualConfig.isEnhancedAnimations) 170 else 60
 
     var shiftMode by remember { mutableStateOf(ShiftMode.OFF) }
     var layer by remember { mutableStateOf(KeyboardLayer.LETTERS) }
 
     AnimatedVisibility(
         visible = controller.isVisible,
-        enter = expandVertically(tween(animDuration)) + fadeIn(tween(animDuration)),
-        exit = shrinkVertically(tween(animDuration)) + fadeOut(tween(animDuration)),
+        enter = slideInVertically(tween(animDuration)) { it } + fadeIn(tween(animDuration)),
+        exit = slideOutVertically(tween(animDuration)) { it } + fadeOut(tween(animDuration)),
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(TrueBlack)
-                .navigationBarsPadding()
+                .pointerInput(Unit) {
+                    // Consume background taps on the keyboard surface so scrim doesn't dismiss
+                    detectTapGestures { }
+                }
         ) {
-            HorizontalDivider(color = HairlineBorderActive)
+            // Subtle top lift shadow above the floating keyboard edge
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.65f)
+                            )
+                        )
+                    )
+            )
 
-            if (controller.isNumericOnly) {
-                NumericKeypad(
-                    onDigit = { digit -> controller.insertText(digit) },
-                    onBackspace = { controller.backspace() },
-                    onClear = { controller.clear() },
-                    onDone = { controller.done() }
-                )
-            } else {
-                FullQwertyPad(
-                    shiftMode = shiftMode,
-                    layer = layer,
-                    onChar = { raw ->
-                        val isUpper = shiftMode != ShiftMode.OFF
-                        val output = if (isUpper) raw.uppercase() else raw
-                        controller.insertText(output)
-                        if (shiftMode == ShiftMode.ONE_SHOT && raw.any { it.isLetter() }) {
-                            shiftMode = ShiftMode.OFF
-                        }
-                    },
-                    onToggleShift = {
-                        shiftMode = when (shiftMode) {
-                            ShiftMode.OFF -> ShiftMode.ONE_SHOT
-                            ShiftMode.ONE_SHOT -> ShiftMode.OFF
-                            ShiftMode.CAPS_LOCK -> ShiftMode.OFF
-                        }
-                    },
-                    onLockCaps = {
-                        shiftMode = if (shiftMode == ShiftMode.CAPS_LOCK) {
-                            ShiftMode.OFF
-                        } else {
-                            ShiftMode.CAPS_LOCK
-                        }
-                    },
-                    onToggleLayer = {
-                        layer = if (layer == KeyboardLayer.LETTERS) {
-                            KeyboardLayer.SYMBOLS
-                        } else {
-                            KeyboardLayer.LETTERS
-                        }
-                    },
-                    onBackspace = { controller.backspace() },
-                    onDone = { controller.done() }
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(TrueBlack.copy(alpha = 0.97f))
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                        )
+                    )
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                HorizontalDivider(color = HairlineBorderActive)
+
+                if (controller.isNumericOnly) {
+                    NumericKeypad(
+                        onDigit = { digit -> controller.insertText(digit) },
+                        onBackspace = { controller.backspace() },
+                        onClear = { controller.clear() },
+                        onDone = { controller.done() }
+                    )
+                } else {
+                    FullQwertyPad(
+                        shiftMode = shiftMode,
+                        layer = layer,
+                        onChar = { raw ->
+                            val isUpper = shiftMode != ShiftMode.OFF
+                            val output = if (isUpper) raw.uppercase() else raw
+                            controller.insertText(output)
+                            if (shiftMode == ShiftMode.ONE_SHOT && raw.any { it.isLetter() }) {
+                                shiftMode = ShiftMode.OFF
+                            }
+                        },
+                        onToggleShift = {
+                            shiftMode = when (shiftMode) {
+                                ShiftMode.OFF -> ShiftMode.ONE_SHOT
+                                ShiftMode.ONE_SHOT -> ShiftMode.OFF
+                                ShiftMode.CAPS_LOCK -> ShiftMode.OFF
+                            }
+                        },
+                        onLockCaps = {
+                            shiftMode = if (shiftMode == ShiftMode.CAPS_LOCK) {
+                                ShiftMode.OFF
+                            } else {
+                                ShiftMode.CAPS_LOCK
+                            }
+                        },
+                        onToggleLayer = {
+                            layer = if (layer == KeyboardLayer.LETTERS) {
+                                KeyboardLayer.SYMBOLS
+                            } else {
+                                KeyboardLayer.LETTERS
+                            }
+                        },
+                        onBackspace = { controller.backspace() },
+                        onDone = { controller.done() }
+                    )
+                }
             }
         }
     }
@@ -164,7 +200,7 @@ private fun FullQwertyPad(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(top = 6.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         // Row 1: Compact digits
@@ -176,7 +212,7 @@ private fun FullQwertyPad(
                 KeyCap(
                     label = digit,
                     modifier = Modifier.weight(1f),
-                    heightDp = 36,
+                    heightDp = 34,
                     onClick = { onChar(digit) }
                 )
             }
@@ -198,11 +234,11 @@ private fun FullQwertyPad(
                 }
             }
 
-            // Row 3: A..L (centered with slight horizontal padding)
+            // Row 3: A..L
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 QWERTY_ROW_2.forEach { ch ->
@@ -292,7 +328,6 @@ private fun FullQwertyPad(
                 )
             }
         } else {
-            // Symbols Row 2
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -306,7 +341,6 @@ private fun FullQwertyPad(
                 }
             }
 
-            // Symbols Row 3
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -320,7 +354,6 @@ private fun FullQwertyPad(
                 }
             }
 
-            // Symbols Row 4 + Backspace
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -338,7 +371,6 @@ private fun FullQwertyPad(
                 )
             }
 
-            // Symbols Row 5: ABC , Space . Done
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -391,7 +423,7 @@ private fun NumericKeypad(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         listOf(
@@ -406,7 +438,7 @@ private fun NumericKeypad(
                 row.forEach { digit ->
                     KeyCap(
                         label = digit,
-                        heightDp = 44,
+                        heightDp = 42,
                         fontSizeSp = 18,
                         modifier = Modifier.weight(1f),
                         onClick = { onDigit(digit) }
@@ -421,20 +453,20 @@ private fun NumericKeypad(
             KeyCap(
                 label = "Clear",
                 isAction = true,
-                heightDp = 44,
+                heightDp = 42,
                 fontSizeSp = 13,
                 modifier = Modifier.weight(1f),
                 onClick = onClear
             )
             KeyCap(
                 label = "0",
-                heightDp = 44,
+                heightDp = 42,
                 fontSizeSp = 18,
                 modifier = Modifier.weight(1f),
                 onClick = { onDigit("0") }
             )
             BackspaceKeyCap(
-                heightDp = 44,
+                heightDp = 42,
                 modifier = Modifier.weight(1f),
                 onBackspace = onBackspace
             )
@@ -442,7 +474,7 @@ private fun NumericKeypad(
                 label = "Done",
                 isAction = true,
                 isHighlighted = true,
-                heightDp = 44,
+                heightDp = 42,
                 fontSizeSp = 13,
                 modifier = Modifier.weight(1f),
                 onClick = onDone
@@ -457,52 +489,44 @@ private fun KeyCap(
     modifier: Modifier = Modifier,
     isAction: Boolean = false,
     isHighlighted: Boolean = false,
-    heightDp: Int = 42,
+    heightDp: Int = 40,
     fontSizeSp: Int = 16,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = tween(60),
-        label = "KeyScale"
-    )
 
     val bgColor = when {
-        pressed -> CrispWhite.copy(alpha = 0.22f)
+        pressed -> CrispWhite.copy(alpha = 0.24f)
         isHighlighted -> CrispWhite
         isAction -> ObsidianSurface
         else -> ObsidianSurfaceElevated
     }
-    val textColor = when {
-        isHighlighted && !pressed -> TrueBlack
-        else -> CrispWhite
-    }
+    val textColor = if (isHighlighted && !pressed) TrueBlack else CrispWhite
 
-    Surface(
-        onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onClick()
-        },
-        interactionSource = interactionSource,
-        color = bgColor,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (pressed) HairlineBorderActive else HairlineBorder),
+    Box(
         modifier = modifier
             .height(heightDp.dp)
-            .scale(scale)
+            .clip(KEY_SHAPE)
+            .background(bgColor)
+            .border(1.dp, if (pressed) HairlineBorderActive else HairlineBorder, KEY_SHAPE)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = textColor,
-                fontSize = fontSizeSp.sp,
-                fontWeight = if (isAction) FontWeight.Medium else FontWeight.Normal,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = fontSizeSp.sp,
+            fontWeight = if (isAction) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1
+        )
     }
 }
 
@@ -523,21 +547,14 @@ private fun ShiftKeyCap(
         ShiftMode.OFF -> ObsidianSurface
     }
     val textColor = if (shiftMode == ShiftMode.CAPS_LOCK) TrueBlack else CrispWhite
-    val label = when (shiftMode) {
-        ShiftMode.OFF -> "⇧"
-        ShiftMode.ONE_SHOT -> "⇧"
-        ShiftMode.CAPS_LOCK -> "⇪"
-    }
+    val label = if (shiftMode == ShiftMode.CAPS_LOCK) "⇪" else "⇧"
 
-    Surface(
-        color = bgColor,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isActive) HairlineBorderActive else HairlineBorder
-        ),
+    Box(
         modifier = modifier
-            .height(42.dp)
+            .height(40.dp)
+            .clip(KEY_SHAPE)
+            .background(bgColor)
+            .border(1.dp, if (isActive) HairlineBorderActive else HairlineBorder, KEY_SHAPE)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
@@ -553,23 +570,22 @@ private fun ShiftKeyCap(
                         latestOnLock()
                     }
                 )
-            }
+            },
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = textColor,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
 @Composable
 private fun BackspaceKeyCap(
     modifier: Modifier = Modifier,
-    heightDp: Int = 42,
+    heightDp: Int = 40,
     onBackspace: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -577,12 +593,12 @@ private fun BackspaceKeyCap(
     val latestBackspace by rememberUpdatedState(onBackspace)
     var pressed by remember { mutableStateOf(false) }
 
-    Surface(
-        color = if (pressed) CrispWhite.copy(alpha = 0.22f) else ObsidianSurface,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (pressed) HairlineBorderActive else HairlineBorder),
+    Box(
         modifier = modifier
             .height(heightDp.dp)
+            .clip(KEY_SHAPE)
+            .background(if (pressed) CrispWhite.copy(alpha = 0.24f) else ObsidianSurface)
+            .border(1.dp, if (pressed) HairlineBorderActive else HairlineBorder, KEY_SHAPE)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
@@ -590,10 +606,10 @@ private fun BackspaceKeyCap(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         latestBackspace()
                         val repeatJob = scope.launch {
-                            delay(360L)
+                            delay(350L)
                             while (true) {
                                 latestBackspace()
-                                delay(48L)
+                                delay(45L)
                             }
                         }
                         try {
@@ -604,15 +620,14 @@ private fun BackspaceKeyCap(
                         }
                     }
                 )
-            }
+            },
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = "⌫",
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
+        Text(
+            text = "⌫",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium
+        )
     }
 }

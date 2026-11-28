@@ -1,5 +1,8 @@
 package com.alarm.app.presentation.components.keyboard
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,27 +16,36 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.alarm.app.presentation.theme.HairlineBorderActive
+import com.alarm.app.presentation.theme.LocalAppVisualConfig
 import com.alarm.app.presentation.theme.ObsidianSurface
 
 /**
- * Wraps screen or sheet content with a docked [MinimalQwertyKeyboard] controlled by
- * [LocalAppKeyboardController].
+ * Two-layer host for main screens:
+ * Layer 1 renders [content] at full size without layout squishing.
+ * Layer 2 floats [MinimalQwertyKeyboard] as an independent overlay at the bottom edge.
  */
 @Composable
 fun AppKeyboardHost(
@@ -41,24 +53,39 @@ fun AppKeyboardHost(
     content: @Composable () -> Unit
 ) {
     val controller = rememberAppKeyboardController()
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    var measuredKeyboardHeight by remember { mutableStateOf(0.dp) }
+    val activeHeight = if (controller.isVisible) measuredKeyboardHeight else 0.dp
 
-    CompositionLocalProvider(LocalAppKeyboardController provides controller) {
-        Column(modifier = modifier) {
-            Box(
+    BackHandler(enabled = controller.isVisible) {
+        focusManager.clearFocus()
+        controller.hide()
+    }
+
+    CompositionLocalProvider(
+        LocalAppKeyboardController provides controller,
+        LocalAppKeyboardHeightDp provides activeHeight
+    ) {
+        Box(modifier = modifier.fillMaxSize()) {
+            content()
+
+            MinimalQwertyKeyboard(
+                controller = controller,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                content()
-            }
-            MinimalQwertyKeyboard(controller = controller)
+                    .align(Alignment.BottomCenter)
+                    .zIndex(10f)
+                    .onSizeChanged { size ->
+                        measuredKeyboardHeight = with(density) { size.height.toDp() }
+                    }
+            )
         }
     }
 }
 
 /**
- * Lightweight host for ModalBottomSheets where the sheet grows dynamically with its content
- * and docks the keyboard directly underneath inside the same dialog window.
+ * Two-layer host for ModalBottomSheets:
+ * Keeps the sheet height stable while floating [MinimalQwertyKeyboard] over the bottom edge.
  */
 @Composable
 fun AppSheetKeyboardHost(
@@ -66,24 +93,54 @@ fun AppSheetKeyboardHost(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val controller = rememberAppKeyboardController()
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    var measuredKeyboardHeight by remember { mutableStateOf(0.dp) }
+    val activeHeight = if (controller.isVisible) measuredKeyboardHeight else 0.dp
 
-    CompositionLocalProvider(LocalAppKeyboardController provides controller) {
-        Column(modifier = modifier.fillMaxWidth()) {
+    BackHandler(enabled = controller.isVisible) {
+        focusManager.clearFocus()
+        controller.hide()
+    }
+
+    CompositionLocalProvider(
+        LocalAppKeyboardController provides controller,
+        LocalAppKeyboardHeightDp provides activeHeight
+    ) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = if (controller.isVisible) 420.dp else 0.dp)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                content = content
+                content = {
+                    content()
+                    if (activeHeight > 0.dp) {
+                        Spacer(modifier = Modifier.height(activeHeight))
+                    }
+                }
             )
-            MinimalQwertyKeyboard(controller = controller)
+
+            MinimalQwertyKeyboard(
+                controller = controller,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(10f)
+                    .onSizeChanged { size ->
+                        measuredKeyboardHeight = with(density) { size.height.toDp() }
+                    }
+            )
         }
     }
 }
 
 /**
- * Full-width dark dialog wrapper that renders its modal card above a docked
- * [MinimalQwertyKeyboard] in the same window so the keyboard is never obscured.
+ * Full-width dark dialog wrapper using a two-layer overlay:
+ * Respects system bars & display cutouts via [decorFitsSystemWindows] = true so the bottom row
+ * is never clipped, while floating [MinimalQwertyKeyboard] independently in Layer 2.
  */
 @Composable
 fun AppKeyboardDialog(
@@ -94,25 +151,43 @@ fun AppKeyboardDialog(
     dismissButton: @Composable (() -> Unit)? = null
 ) {
     val controller = rememberAppKeyboardController()
+    val visualConfig = LocalAppVisualConfig.current
+    val density = LocalDensity.current
+    var measuredKeyboardHeight by remember { mutableStateOf(0.dp) }
+    val targetBottomClearance = if (controller.isVisible) {
+        measuredKeyboardHeight.coerceAtLeast(220.dp)
+    } else {
+        0.dp
+    }
+    val animatedBottomClearance by animateDpAsState(
+        targetValue = targetBottomClearance,
+        animationSpec = tween(if (visualConfig.isEnhancedAnimations) 180 else 60),
+        label = "DialogKeyboardClearance"
+    )
 
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = {
+            controller.hide()
+            onDismissRequest()
+        },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+            decorFitsSystemWindows = true
         )
     ) {
         CompositionLocalProvider(LocalAppKeyboardController provides controller) {
-            Column(
+            BackHandler(enabled = controller.isVisible) {
+                controller.hide()
+            }
+
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.72f))
-                    .statusBarsPadding()
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                        .fillMaxSize()
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -121,7 +196,12 @@ fun AppKeyboardDialog(
                                 onDismissRequest()
                             }
                         )
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 16.dp,
+                            bottom = 16.dp + animatedBottomClearance
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
@@ -158,7 +238,15 @@ fun AppKeyboardDialog(
                     }
                 }
 
-                MinimalQwertyKeyboard(controller = controller)
+                MinimalQwertyKeyboard(
+                    controller = controller,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(10f)
+                        .onSizeChanged { size ->
+                            measuredKeyboardHeight = with(density) { size.height.toDp() }
+                        }
+                )
             }
         }
     }

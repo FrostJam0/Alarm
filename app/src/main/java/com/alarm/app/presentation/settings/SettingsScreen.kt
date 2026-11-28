@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,13 +52,13 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -71,9 +70,11 @@ import com.alarm.app.domain.model.AnimationFeel
 import com.alarm.app.domain.model.AppSettings
 import com.alarm.app.domain.model.GlassStyle
 import com.alarm.app.domain.usecase.guard.ReflectiveSentenceLibrary
+import com.alarm.app.presentation.components.LiquidGlassAmbientBackdrop
 import com.alarm.app.presentation.components.LiquidGlassSurface
 import com.alarm.app.presentation.components.formatAlarmTime
 import com.alarm.app.presentation.components.keyboard.AppTextField
+import com.alarm.app.presentation.components.keyboard.LocalAppKeyboardHeightDp
 import com.alarm.app.presentation.ringing.RingingActivity
 import com.alarm.app.presentation.theme.HairlineBorder
 import com.alarm.app.presentation.theme.HairlineBorderActive
@@ -94,12 +95,28 @@ fun SettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsState()
     val context = LocalContext.current
+    val keyboardHeightDp = LocalAppKeyboardHeightDp.current
 
     var windowInput by remember(settings.backupGuardWindowMinutes) {
         mutableStateOf(settings.backupGuardWindowMinutes.toString())
     }
     var tapInput by remember(settings.emergencyTapCount) {
         mutableStateOf(settings.emergencyTapCount.toString())
+    }
+    var sliderTapCount by remember(settings.emergencyTapCount) {
+        mutableFloatStateOf(settings.emergencyTapCount.toFloat())
+    }
+    var sliderHoldMs by remember(settings.qrHoldDurationMs) {
+        mutableFloatStateOf(settings.qrHoldDurationMs.toFloat())
+    }
+    var sliderBlurDp by remember(settings.glassBlurDp) {
+        mutableFloatStateOf(settings.glassBlurDp)
+    }
+    var sliderOpacity by remember(settings.glassOpacity) {
+        mutableFloatStateOf(settings.glassOpacity)
+    }
+    var sliderBorderGlow by remember(settings.glassBorderGlow) {
+        mutableFloatStateOf(settings.glassBorderGlow)
     }
     var sampleSentence by remember {
         mutableStateOf(ReflectiveSentenceLibrary.sentences.first())
@@ -134,7 +151,12 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = 16.dp + keyboardHeightDp
+            ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
@@ -164,7 +186,7 @@ fun SettingsScreen(
                                 viewModel.setEmergencyTapCount(settings.emergencyTapCount - 5)
                             }
                             Text(
-                                text = "${settings.emergencyTapCount}",
+                                text = "${sliderTapCount.roundToInt()}",
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(horizontal = 6.dp)
                             )
@@ -175,8 +197,14 @@ fun SettingsScreen(
                     }
 
                     Slider(
-                        value = settings.emergencyTapCount.toFloat(),
-                        onValueChange = { viewModel.setEmergencyTapCount(it.roundToInt()) },
+                        value = sliderTapCount,
+                        onValueChange = {
+                            sliderTapCount = it
+                            tapInput = it.roundToInt().toString()
+                        },
+                        onValueChangeFinished = {
+                            viewModel.setEmergencyTapCount(sliderTapCount.roundToInt())
+                        },
                         valueRange = AppSettings.MIN_EMERGENCY_TAPS.toFloat()..AppSettings.MAX_EMERGENCY_TAPS.toFloat(),
                         colors = minimalSliderColors()
                     )
@@ -224,16 +252,18 @@ fun SettingsScreen(
                             )
                         }
                         Text(
-                            text = String.format(Locale.US, "%.1fs", settings.qrHoldDurationMs / 1000f),
+                            text = String.format(Locale.US, "%.1fs", sliderHoldMs / 1000f),
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
 
                     Slider(
-                        value = settings.qrHoldDurationMs.toFloat(),
+                        value = sliderHoldMs,
                         onValueChange = { value ->
-                            val snapped = ((value / 200f).roundToInt() * 200L)
-                            viewModel.setQrHoldDurationMs(snapped)
+                            sliderHoldMs = ((value / 200f).roundToInt() * 200f)
+                        },
+                        onValueChangeFinished = {
+                            viewModel.setQrHoldDurationMs(sliderHoldMs.toLong())
                         },
                         valueRange = AppSettings.MIN_QR_HOLD_MS.toFloat()..AppSettings.MAX_QR_HOLD_MS.toFloat(),
                         colors = minimalSliderColors()
@@ -421,26 +451,23 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Live inline Liquid Glass miniature preview synced to the sliders
+                    // Live inline Liquid Glass miniature preview synced to local slider state at 120fps
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(144.dp)
+                            .height(148.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFF1F222A),
-                                        Color(0xFF060608),
-                                        Color.Black
-                                    )
-                                )
-                            )
                             .border(1.dp, HairlineBorder, RoundedCornerShape(18.dp))
-                            .padding(10.dp)
                     ) {
+                        LiquidGlassAmbientBackdrop(
+                            glassStyle = settings.glassStyle,
+                            blurDp = sliderBlurDp
+                        )
+
                         Column(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             LiquidGlassSurface(
@@ -449,9 +476,8 @@ fun SettingsScreen(
                                     .height(34.dp),
                                 shape = RoundedCornerShape(12.dp),
                                 glassStyle = settings.glassStyle,
-                                glassOpacity = settings.glassOpacity,
-                                borderGlow = settings.glassBorderGlow,
-                                blurDp = settings.glassBlurDp,
+                                glassOpacity = sliderOpacity,
+                                borderGlow = sliderBorderGlow,
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -479,9 +505,8 @@ fun SettingsScreen(
                                         .fillMaxSize(),
                                     shape = RoundedCornerShape(14.dp),
                                     glassStyle = settings.glassStyle,
-                                    glassOpacity = settings.glassOpacity,
-                                    borderGlow = settings.glassBorderGlow,
-                                    blurDp = settings.glassBlurDp,
+                                    glassOpacity = sliderOpacity,
+                                    borderGlow = sliderBorderGlow,
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
@@ -496,13 +521,12 @@ fun SettingsScreen(
                                         .fillMaxSize(),
                                     shape = RoundedCornerShape(14.dp),
                                     glassStyle = settings.glassStyle,
-                                    glassOpacity = settings.glassOpacity,
-                                    borderGlow = settings.glassBorderGlow,
-                                    blurDp = settings.glassBlurDp,
+                                    glassOpacity = sliderOpacity,
+                                    borderGlow = sliderBorderGlow,
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "0/${settings.emergencyTapCount}",
+                                        text = "0/${sliderTapCount.roundToInt()}",
                                         color = Color.White.copy(alpha = 0.85f),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -516,26 +540,29 @@ fun SettingsScreen(
 
                     LabeledSlider(
                         label = "Backdrop blur",
-                        valueLabel = "${settings.glassBlurDp.roundToInt()} dp",
-                        value = settings.glassBlurDp,
+                        valueLabel = "${sliderBlurDp.roundToInt()} dp",
+                        value = sliderBlurDp,
                         valueRange = 0f..40f,
-                        onValueChange = viewModel::setGlassBlurDp
+                        onValueChange = { sliderBlurDp = it },
+                        onValueChangeFinished = { viewModel.setGlassBlurDp(sliderBlurDp) }
                     )
 
                     LabeledSlider(
                         label = "Glass opacity",
-                        valueLabel = "${(settings.glassOpacity * 100).roundToInt()}%",
-                        value = settings.glassOpacity,
+                        valueLabel = "${(sliderOpacity * 100).roundToInt()}%",
+                        value = sliderOpacity,
                         valueRange = 0.04f..0.40f,
-                        onValueChange = viewModel::setGlassOpacity
+                        onValueChange = { sliderOpacity = it },
+                        onValueChangeFinished = { viewModel.setGlassOpacity(sliderOpacity) }
                     )
 
                     LabeledSlider(
                         label = "Specular border glow",
-                        valueLabel = "${(settings.glassBorderGlow * 100).roundToInt()}%",
-                        value = settings.glassBorderGlow,
+                        valueLabel = "${(sliderBorderGlow * 100).roundToInt()}%",
+                        value = sliderBorderGlow,
                         valueRange = 0.08f..0.80f,
-                        onValueChange = viewModel::setGlassBorderGlow
+                        onValueChange = { sliderBorderGlow = it },
+                        onValueChangeFinished = { viewModel.setGlassBorderGlow(sliderBorderGlow) }
                     )
 
                     SettingsToggleRow(
@@ -648,7 +675,8 @@ private fun LabeledSlider(
     valueLabel: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -665,6 +693,7 @@ private fun LabeledSlider(
         Slider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             colors = minimalSliderColors()
         )

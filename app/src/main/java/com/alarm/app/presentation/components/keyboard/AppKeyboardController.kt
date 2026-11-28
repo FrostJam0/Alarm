@@ -2,14 +2,16 @@ package com.alarm.app.presentation.components.keyboard
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.dp
 
 /**
- * Coordinates the currently focused [AppTextField] with the docked [MinimalQwertyKeyboard].
+ * Coordinates the currently focused [AppTextField] with the floating [MinimalQwertyKeyboard] overlay.
  * Replaces the Android system keyboard inside the app so autocorrect and suggestions never run.
  */
 @Stable
@@ -78,6 +80,12 @@ class AppKeyboardController {
 }
 
 val LocalAppKeyboardController = staticCompositionLocalOf<AppKeyboardController?> { null }
+
+/**
+ * Exposes the current overlaid keyboard height so scrollable containers can add optional
+ * bottom clearance without resizing or jumping the window.
+ */
+val LocalAppKeyboardHeightDp = compositionLocalOf { 0.dp }
 
 @Composable
 fun rememberAppKeyboardController(): AppKeyboardController = remember { AppKeyboardController() }
