@@ -62,17 +62,6 @@ fun LiquidGlassSurface(
         )
     )
 
-    val backingModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurDp > 0.5f) {
-        Modifier
-            .matchParentSize()
-            .blur(blurDp.dp)
-            .background(baseTint.copy(alpha = backingAlpha))
-    } else {
-        Modifier
-            .matchParentSize()
-            .background(baseTint.copy(alpha = backingAlpha))
-    }
-
     Box(
         modifier = modifier
             .clip(shape)
@@ -80,6 +69,16 @@ fun LiquidGlassSurface(
             .border(width = borderWidth, brush = borderBrush, shape = shape),
         contentAlignment = contentAlignment
     ) {
+        val backingModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurDp > 0.5f) {
+            Modifier
+                .matchParentSize()
+                .blur(blurDp.dp)
+                .background(baseTint.copy(alpha = backingAlpha))
+        } else {
+            Modifier
+                .matchParentSize()
+                .background(baseTint.copy(alpha = backingAlpha))
+        }
         Box(modifier = backingModifier)
         content()
     }
