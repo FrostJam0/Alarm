@@ -64,4 +64,12 @@ interface AlarmRepository {
      * @param updatedAt The timestamp indicating when this update occurred.
      */
     suspend fun setAlarmEnabled(id: Int, isEnabled: Boolean, updatedAt: Long)
+
+    suspend fun setAlarmsEnabled(ids: List<Int>, isEnabled: Boolean, updatedAt: Long)
+
+    suspend fun getNextSortOrder(): Int
+
+    suspend fun updateAlarmOrders(orderedIds: List<Int>, groupId: Int?, updatedAt: Long)
+
+    suspend fun moveAlarmToGroup(alarmId: Int, groupId: Int?, sortOrder: Int, updatedAt: Long)
 }

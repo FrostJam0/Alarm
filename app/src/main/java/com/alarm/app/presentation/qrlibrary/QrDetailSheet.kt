@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.alarm.app.core.util.QrCodeGenerator
+import com.alarm.app.presentation.theme.ObsidianSurface
 
 /**
  * A bottom sheet dialog displaying the details of a specific QR code.
@@ -49,7 +50,10 @@ fun QrDetailSheet(
     var name by remember { mutableStateOf(item.qrCode.name) }
     val context = LocalContext.current
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

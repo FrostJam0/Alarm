@@ -28,6 +28,8 @@ data class Alarm(
     val qrCodeId: Int,
     val qrCodeValue: String,
     val ringtoneUri: String?,
+    val groupId: Int? = null,
+    val sortOrder: Int = 0,
     val createdAt: Long,
     val updatedAt: Long
 )

@@ -1,6 +1,8 @@
 package com.alarm.app.data.repository
 
+import androidx.room.withTransaction
 import com.alarm.app.data.db.AlarmDao
+import com.alarm.app.data.db.AlarmDatabase
 import com.alarm.app.data.mapper.toDomain
 import com.alarm.app.data.mapper.toEntity
 import com.alarm.app.domain.model.Alarm
@@ -14,73 +16,72 @@ import javax.inject.Inject
  * Coordinates data operations for alarms between the data source (DAO) and the domain layer.
  */
 class AlarmRepositoryImpl @Inject constructor(
+    private val database: AlarmDatabase,
     private val alarmDao: AlarmDao
 ) : AlarmRepository {
 
-    /**
-     * Retrieves a continuous flow of all alarms, mapped to domain models.
-     *
-     * @return A Flow emitting a list of [Alarm] objects.
-     */
     override fun getAllAlarms(): Flow<List<Alarm>> {
         return alarmDao.getAllAlarms().map { list -> list.map { it.toDomain() } }
     }
 
-    /**
-     * Fetches a single alarm by its ID.
-     *
-     * @param id The unique identifier of the alarm.
-     * @return The [Alarm] domain model if found, null otherwise.
-     */
     override suspend fun getAlarmById(id: Int): Alarm? {
         return alarmDao.getAlarmById(id)?.toDomain()
     }
 
-    /**
-     * Retrieves all alarms that are currently enabled.
-     *
-     * @return A list of enabled [Alarm] domain models.
-     */
     override suspend fun getEnabledAlarms(): List<Alarm> {
         return alarmDao.getEnabledAlarms().map { it.toDomain() }
     }
 
-    /**
-     * Creates a new alarm in the repository.
-     *
-     * @param alarm The [Alarm] domain model to create.
-     * @return The ID of the newly created alarm.
-     */
     override suspend fun createAlarm(alarm: Alarm): Long {
         return alarmDao.insertAlarm(alarm.toEntity())
     }
 
-    /**
-     * Updates an existing alarm in the repository.
-     *
-     * @param alarm The [Alarm] domain model containing updated data.
-     */
     override suspend fun updateAlarm(alarm: Alarm) {
         alarmDao.updateAlarm(alarm.toEntity())
     }
 
-    /**
-     * Deletes a specific alarm from the repository.
-     *
-     * @param alarm The [Alarm] domain model to delete.
-     */
     override suspend fun deleteAlarm(alarm: Alarm) {
         alarmDao.deleteAlarm(alarm.toEntity())
     }
 
-    /**
-     * Updates the enabled status of a specific alarm.
-     *
-     * @param id The ID of the alarm to update.
-     * @param isEnabled The new enabled status.
-     * @param updatedAt The timestamp of this update.
-     */
     override suspend fun setAlarmEnabled(id: Int, isEnabled: Boolean, updatedAt: Long) {
         alarmDao.setEnabled(id, isEnabled, updatedAt)
+    }
+
+    override suspend fun setAlarmsEnabled(ids: List<Int>, isEnabled: Boolean, updatedAt: Long) {
+        if (ids.isEmpty()) return
+        alarmDao.setEnabledBatch(ids, isEnabled, updatedAt)
+    }
+
+    override suspend fun getNextSortOrder(): Int {
+        return alarmDao.getNextSortOrder()
+    }
+
+    override suspend fun updateAlarmOrders(orderedIds: List<Int>, groupId: Int?, updatedAt: Long) {
+        if (orderedIds.isEmpty()) return
+        database.withTransaction {
+            orderedIds.forEachIndexed { index, alarmId ->
+                alarmDao.updateOrderAndGroup(
+                    id = alarmId,
+                    sortOrder = index,
+                    groupId = groupId,
+                    updatedAt = updatedAt
+                )
+            }
+        }
+    }
+
+    override suspend fun moveAlarmToGroup(
+        alarmId: Int,
+        groupId: Int?,
+        sortOrder: Int,
+        updatedAt: Long
+    ) {
+        alarmDao.updateOrderAndGroup(
+            id = alarmId,
+            sortOrder = sortOrder,
+            groupId = groupId,
+            updatedAt = updatedAt
+        )
     }
 }

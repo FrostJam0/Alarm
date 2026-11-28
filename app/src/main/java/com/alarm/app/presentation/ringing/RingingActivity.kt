@@ -1,32 +1,36 @@
 package com.alarm.app.presentation.ringing
 
-import android.app.KeyguardManager
-import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.alarm.app.core.constants.AlarmConstants
 import com.alarm.app.data.datastore.AppPreferencesDataStore
+import com.alarm.app.presentation.theme.AlarmTheme
+import com.alarm.app.presentation.theme.TrueBlack
 import com.alarm.app.service.AlarmService
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * The Activity presented to the user when an alarm is actively ringing.
- *
- * This activity handles keeping the screen on, showing over the lock screen,
- * and intercepting hardware buttons to prevent accidental dismissal of the alarm
- * without completing the required QR code scan.
+ * Full-screen activity presented when an alarm is actively ringing, or when
+ * launched in non-destructive preview mode from Settings.
  */
 @AndroidEntryPoint
 class RingingActivity : ComponentActivity() {
@@ -36,39 +40,49 @@ class RingingActivity : ComponentActivity() {
     @Inject
     lateinit var dataStore: AppPreferencesDataStore
 
-    /** Tracks whether the alarm is being legitimately dismissed. */
     private var isDismissing = false
-
-    /** The alarm ID extracted from the launching intent. */
     private var alarmId: Int = -1
+    private var isPreview: Boolean = false
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-            WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON or
-            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+        isPreview = intent?.getBooleanExtra(AlarmConstants.EXTRA_IS_PREVIEW, false) ?: false
+        alarmId = intent?.getIntExtra(AlarmConstants.EXTRA_ALARM_ID, -1) ?: -1
+
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+
+        if (!isPreview) {
+            applyLockScreenFlags()
+        }
 
         super.onCreate(savedInstanceState)
 
-        alarmId = intent?.getIntExtra(
-            com.alarm.app.core.constants.AlarmConstants.EXTRA_ALARM_ID, -1
-        ) ?: -1
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(!isPreview) {
+                override fun handleOnBackPressed() {
+                    // Block back button during an active alarm
+                }
+            }
+        )
 
         setContent {
-            MaterialTheme {
+            val settings by viewModel.settings.collectAsState()
+
+            AlarmTheme(
+                oledTrueBlack = settings.oledTrueBlack,
+                animationFeel = settings.animationFeel
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+                    color = TrueBlack
                 ) {
                     RingingScreen(
                         viewModel = viewModel,
-                        onDismiss = {
-                            stopAlarmAndFinish()
-                        }
+                        onDismiss = { stopAlarmAndFinish() }
                     )
                 }
             }
@@ -78,24 +92,32 @@ class RingingActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        
-        // When brought back to front via singleInstance, explicitly re-apply lock screen flags
+        isPreview = intent.getBooleanExtra(AlarmConstants.EXTRA_IS_PREVIEW, false)
+        if (!isPreview) {
+            applyLockScreenFlags()
+        }
+    }
+
+    private fun applyLockScreenFlags() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        @Suppress("DEPRECATION")
         window.addFlags(
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-            WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON or
-            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
         )
     }
 
     private fun stopAlarmAndFinish() {
         isDismissing = true
+        if (isPreview) {
+            finish()
+            return
+        }
 
-        val stopIntent = Intent(this, AlarmService::class.java)
-        stopService(stopIntent)
-
+        stopService(Intent(this, AlarmService::class.java))
         lifecycleScope.launch {
             ActiveAlarmState.reset()
             dataStore.setCurrentlyRingingAlarmId(null)
@@ -103,54 +125,39 @@ class RingingActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * After a short delay, checks if the activity is still not in focus
-     * and brings it back to the foreground if needed.
-     */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus && !isDismissing) {
+        if (!isPreview && !hasFocus && !isDismissing) {
             handler.postDelayed({ bringBackIfNeeded() }, 200)
         }
     }
 
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-
-    /**
-     * Only relaunches if the activity doesn't currently have window focus,
-     * meaning it's genuinely not visible to the user.
-     * Delegates to AlarmService which, as a foreground service, has the BAL
-     * exemption to call startActivity() even after the phone has been unlocked.
-     */
     private fun bringBackIfNeeded() {
-        if (isDismissing) return
-        if (hasWindowFocus()) return  // already on screen, do nothing
+        if (isPreview || isDismissing || hasWindowFocus()) return
 
-        val serviceIntent = Intent(this, com.alarm.app.service.AlarmService::class.java).apply {
-            action = com.alarm.app.core.constants.AlarmConstants.ACTION_BRING_TO_FRONT
-            putExtra(com.alarm.app.core.constants.AlarmConstants.EXTRA_ALARM_ID, alarmId)
+        val serviceIntent = Intent(this, AlarmService::class.java).apply {
+            action = AlarmConstants.ACTION_BRING_TO_FRONT
+            putExtra(AlarmConstants.EXTRA_ALARM_ID, alarmId)
         }
         startService(serviceIntent)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        return when (keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP,
-            KeyEvent.KEYCODE_VOLUME_DOWN -> true
-            else -> super.onKeyDown(keyCode, event)
+        if (!isPreview && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            return true
         }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        return when (keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP,
-            KeyEvent.KEYCODE_VOLUME_DOWN -> true
-            else -> super.onKeyUp(keyCode, event)
+        if (!isPreview && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            return true
         }
+        return super.onKeyUp(keyCode, event)
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        // No-op to prevent exiting without scanning
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 }

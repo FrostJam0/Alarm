@@ -1,9 +1,13 @@
 package com.alarm.app.di
 
+import com.alarm.app.data.repository.AlarmGroupRepositoryImpl
 import com.alarm.app.data.repository.AlarmRepositoryImpl
 import com.alarm.app.data.repository.QrCodeRepositoryImpl
+import com.alarm.app.data.repository.SettingsRepositoryImpl
+import com.alarm.app.domain.repository.AlarmGroupRepository
 import com.alarm.app.domain.repository.AlarmRepository
 import com.alarm.app.domain.repository.QrCodeRepository
+import com.alarm.app.domain.repository.SettingsRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -17,27 +21,27 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
 
-    /**
-     * Binds the [AlarmRepositoryImpl] to the [AlarmRepository] interface.
-     *
-     * @param impl The concrete implementation of the repository.
-     * @return The bound [AlarmRepository] interface.
-     */
     @Binds
     @Singleton
     abstract fun bindAlarmRepository(
         impl: AlarmRepositoryImpl
     ): AlarmRepository
 
-    /**
-     * Binds the [QrCodeRepositoryImpl] to the [QrCodeRepository] interface.
-     *
-     * @param impl The concrete implementation of the repository.
-     * @return The bound [QrCodeRepository] interface.
-     */
+    @Binds
+    @Singleton
+    abstract fun bindAlarmGroupRepository(
+        impl: AlarmGroupRepositoryImpl
+    ): AlarmGroupRepository
+
     @Binds
     @Singleton
     abstract fun bindQrCodeRepository(
         impl: QrCodeRepositoryImpl
     ): QrCodeRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSettingsRepository(
+        impl: SettingsRepositoryImpl
+    ): SettingsRepository
 }

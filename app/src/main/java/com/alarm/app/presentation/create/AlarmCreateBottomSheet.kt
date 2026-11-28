@@ -1,66 +1,79 @@
 package com.alarm.app.presentation.create
 
-import androidx.compose.foundation.clickable
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import android.app.Activity
-import android.content.Intent
-import android.media.RingtoneManager
-import android.net.Uri
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.alarm.app.domain.model.Alarm
 import com.alarm.app.domain.model.QrCode
+import com.alarm.app.presentation.components.formatAlarmTime
+import com.alarm.app.presentation.theme.HairlineBorder
+import com.alarm.app.presentation.theme.ObsidianSurface
+import com.alarm.app.presentation.theme.ObsidianSurfaceElevated
 
 /**
- * A bottom sheet composable for creating or editing an alarm.
- * Allows the user to set the alarm time, label, and select a QR code
- * required for dismissing the alarm.
- *
- * @param existingAlarm The alarm to edit, if any. Null for a new alarm.
- * @param onDismiss Callback invoked when the bottom sheet is dismissed.
- * @param viewModel The view model managing the creation and updating logic.
+ * Minimalist dark bottom sheet for creating or editing an alarm,
+ * including time, label, group assignment, QR code, and ringtone selection.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AlarmCreateBottomSheet(
     existingAlarm: Alarm?,
     onDismiss: () -> Unit,
     viewModel: AlarmCreateViewModel = hiltViewModel()
 ) {
+    val groups by viewModel.groups.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+
     var hour by remember { mutableIntStateOf(existingAlarm?.hour ?: 7) }
     var minute by remember { mutableIntStateOf(existingAlarm?.minute ?: 0) }
     var label by remember { mutableStateOf(existingAlarm?.label ?: "") }
-    var repeatDays by remember { mutableIntStateOf(existingAlarm?.repeatDays ?: 0) }
-    
+    val repeatDays = existingAlarm?.repeatDays ?: 0
+    var selectedGroupId by remember { mutableStateOf(existingAlarm?.groupId) }
+
     var selectedQrCode by remember { mutableStateOf<QrCode?>(null) }
-    var existingQrId by remember { mutableIntStateOf(existingAlarm?.qrCodeId ?: -1) }
-    var existingQrValue by remember { mutableStateOf(existingAlarm?.qrCodeValue ?: "") }
+    val existingQrId = existingAlarm?.qrCodeId ?: -1
+    val existingQrValue = existingAlarm?.qrCodeValue ?: ""
     var existingQrName by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(existingQrId) {
@@ -71,11 +84,13 @@ fun AlarmCreateBottomSheet(
 
     var showQrPicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    var showNewGroupDialog by remember { mutableStateOf(false) }
+    var newGroupName by remember { mutableStateOf("") }
 
     val timePickerState = rememberTimePickerState(
         initialHour = hour,
         initialMinute = minute,
-        is24Hour = true
+        is24Hour = settings.use24HourFormat
     )
 
     val context = LocalContext.current
@@ -83,11 +98,15 @@ fun AlarmCreateBottomSheet(
     var ringtoneTitle by remember { mutableStateOf("Default") }
 
     LaunchedEffect(ringtoneUri) {
-        if (ringtoneUri != null) {
-            try {
-                val ringtone = RingtoneManager.getRingtone(context, Uri.parse(ringtoneUri))
-                ringtoneTitle = ringtone.getTitle(context)
-            } catch (e: Exception) { }
+        val currentUri = ringtoneUri
+        if (currentUri != null) {
+            ringtoneTitle = try {
+                RingtoneManager.getRingtone(context, Uri.parse(currentUri)).getTitle(context)
+            } catch (_: Exception) {
+                "Default"
+            }
+        } else {
+            ringtoneTitle = "Default"
         }
     }
 
@@ -95,67 +114,133 @@ fun AlarmCreateBottomSheet(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val uri: Uri? = result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            val uri: Uri? = result.data?.let { data ->
+                IntentCompat.getParcelableExtra(
+                    data,
+                    RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
+                    Uri::class.java
+                )
+            }
             ringtoneUri = uri?.toString()
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Set Alarm Time", style = MaterialTheme.typography.titleLarge)
-            Row(modifier = Modifier.padding(vertical = 16.dp)) {
-                Text(
-                    text = String.format("%02d:%02d", hour, minute),
-                    style = MaterialTheme.typography.displayMedium,
-                    modifier = Modifier.clickable { showTimePicker = true }
-                )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Text(
+                text = if (existingAlarm == null) "New Alarm" else "Edit Alarm",
+                style = MaterialTheme.typography.headlineSmall
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                onClick = { showTimePicker = true },
+                color = ObsidianSurfaceElevated,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, HairlineBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = formatAlarmTime(hour, minute, settings.use24HourFormat),
+                        style = MaterialTheme.typography.displayMedium
+                    )
+                    Text(
+                        text = "Change",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             OutlinedTextField(
                 value = label,
                 onValueChange = { label = it },
                 label = { Text("Label") },
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showQrPicker = true }
-                    .padding(vertical = 16.dp)
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = "Group",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Dismiss with: ")
-                Text(
-                    text = selectedQrCode?.name ?: existingQrName ?: if (existingQrId != -1) "Loading..." else "None (Tap to select)",
-                    color = MaterialTheme.colorScheme.primary
+                FilterChip(
+                    selected = selectedGroupId == null,
+                    onClick = { selectedGroupId = null },
+                    label = { Text("Ungrouped") },
+                    colors = sheetChipColors()
+                )
+                groups.forEach { group ->
+                    FilterChip(
+                        selected = selectedGroupId == group.id,
+                        onClick = { selectedGroupId = group.id },
+                        label = { Text(group.name) },
+                        colors = sheetChipColors()
+                    )
+                }
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        newGroupName = ""
+                        showNewGroupDialog = true
+                    },
+                    label = { Text("+ New") },
+                    colors = sheetChipColors()
                 )
             }
-            
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { 
-                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                            if (ringtoneUri != null) {
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(ringtoneUri))
-                            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            SheetOptionRow(
+                label = "Dismiss with",
+                value = selectedQrCode?.name
+                    ?: existingQrName
+                    ?: if (existingQrId != -1) "Loading..." else "Select QR code",
+                onClick = { showQrPicker = true }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            SheetOptionRow(
+                label = "Ringtone",
+                value = ringtoneTitle,
+                onClick = {
+                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                        if (ringtoneUri != null) {
+                            putExtra(
+                                RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                                Uri.parse(ringtoneUri)
+                            )
                         }
-                        ringtonePickerLauncher.launch(intent)
                     }
-                    .padding(vertical = 16.dp)
-            ) {
-                Text("Ringtone: ")
-                Text(
-                    text = ringtoneTitle,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+                    ringtonePickerLauncher.launch(intent)
+                }
+            )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(22.dp))
+
             Button(
                 onClick = {
                     val finalQrId = selectedQrCode?.id ?: existingQrId
@@ -171,6 +256,8 @@ fun AlarmCreateBottomSheet(
                             qrCodeId = finalQrId,
                             qrCodeValue = finalQrValue,
                             ringtoneUri = ringtoneUri,
+                            groupId = selectedGroupId,
+                            sortOrder = existingAlarm?.sortOrder ?: 0,
                             createdAt = existingAlarm?.createdAt ?: System.currentTimeMillis(),
                             updatedAt = System.currentTimeMillis()
                         )
@@ -183,7 +270,8 @@ fun AlarmCreateBottomSheet(
             ) {
                 Text("Save Alarm")
             }
-            Spacer(modifier = Modifier.height(32.dp))
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 
@@ -200,17 +288,20 @@ fun AlarmCreateBottomSheet(
     if (showTimePicker) {
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
+            containerColor = ObsidianSurface,
             dismissButton = {
                 TextButton(onClick = { showTimePicker = false }) {
                     Text("Cancel")
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    hour = timePickerState.hour
-                    minute = timePickerState.minute
-                    showTimePicker = false
-                }) {
+                TextButton(
+                    onClick = {
+                        hour = timePickerState.hour
+                        minute = timePickerState.minute
+                        showTimePicker = false
+                    }
+                ) {
                     Text("OK")
                 }
             },
@@ -219,4 +310,82 @@ fun AlarmCreateBottomSheet(
             }
         )
     }
+
+    if (showNewGroupDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewGroupDialog = false },
+            containerColor = ObsidianSurface,
+            title = { Text("New Group") },
+            text = {
+                OutlinedTextField(
+                    value = newGroupName,
+                    onValueChange = { newGroupName = it },
+                    label = { Text("Group name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newGroupName.isNotBlank()) {
+                            viewModel.createGroupAndSelect(newGroupName) { newId ->
+                                selectedGroupId = newId
+                            }
+                            showNewGroupDialog = false
+                        }
+                    }
+                ) {
+                    Text("Create")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewGroupDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
+
+@Composable
+private fun SheetOptionRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = ObsidianSurfaceElevated,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, HairlineBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun sheetChipColors() = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = MaterialTheme.colorScheme.primary,
+    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+    containerColor = ObsidianSurfaceElevated,
+    labelColor = MaterialTheme.colorScheme.onSurface
+)

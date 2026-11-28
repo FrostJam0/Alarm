@@ -6,4 +6,5 @@ package com.alarm.app.presentation.navigation
 object AppDestinations {
     const val MAIN = "main"
     const val QR_LIBRARY = "qr_library"
+    const val SETTINGS = "settings"
 }

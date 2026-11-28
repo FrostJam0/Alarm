@@ -15,12 +15,15 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface AlarmDao {
     /**
-     * Retrieves a continuous flow of all alarms ordered by time (hour, then minute).
+     * Retrieves a continuous flow of all alarms ordered by user-defined sort order.
      *
      * @return A Flow emitting a list of all [AlarmEntity] objects.
      */
-    @Query("SELECT * FROM alarms ORDER BY hour ASC, minute ASC")
+    @Query("SELECT * FROM alarms ORDER BY sort_order ASC, id ASC")
     fun getAllAlarms(): Flow<List<AlarmEntity>>
+
+    @Query("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM alarms")
+    suspend fun getNextSortOrder(): Int
 
     /**
      * Fetches a single alarm by its unique identifier.
@@ -73,6 +76,15 @@ interface AlarmDao {
      */
     @Query("UPDATE alarms SET is_enabled = :enabled, updated_at = :updatedAt WHERE id = :id")
     suspend fun setEnabled(id: Int, enabled: Boolean, updatedAt: Long)
+
+    @Query("UPDATE alarms SET is_enabled = :enabled, updated_at = :updatedAt WHERE id IN (:ids)")
+    suspend fun setEnabledBatch(ids: List<Int>, enabled: Boolean, updatedAt: Long)
+
+    @Query("UPDATE alarms SET sort_order = :sortOrder, group_id = :groupId, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updateOrderAndGroup(id: Int, sortOrder: Int, groupId: Int?, updatedAt: Long)
+
+    @Query("UPDATE alarms SET group_id = NULL WHERE group_id = :groupId")
+    suspend fun clearGroupForAlarms(groupId: Int)
 
     /**
      * Disassociates alarms from a deleted QR code by resetting their qr_code_id to -1.

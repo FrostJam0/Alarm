@@ -1,69 +1,70 @@
 package com.alarm.app.presentation.ringing
 
+import androidx.camera.core.ImageAnalysis
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alarm.app.core.constants.AlarmConstants
-import com.alarm.app.data.datastore.AppPreferencesDataStore
+import com.alarm.app.domain.model.AppSettings
+import com.alarm.app.domain.repository.SettingsRepository
 import com.alarm.app.domain.usecase.alarm.GetAlarmByIdUseCase
 import com.alarm.app.domain.usecase.alarm.ToggleAlarmUseCase
-import androidx.camera.core.ImageAnalysis
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.Job
+import java.util.Calendar
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import javax.inject.Inject
 
 enum class ScanState {
-    IDLE,              // Camera not yet activated
-    WAITING_FOR_QR,    // Camera active, no correct QR in view
-    HOLDING,           // Correct QR visible, accumulating progress
-    GRACE,             // QR temporarily lost, 1s grace before reset
-    MISMATCH_FLASH,    // Wrong QR scanned, red flash
-    DISMISSED          // 8s hold complete
+    IDLE,
+    WAITING_FOR_QR,
+    HOLDING,
+    GRACE,
+    MISMATCH_FLASH,
+    DISMISSED
 }
 
 /**
- * ViewModel managing the state and logic for the active ringing alarm screen.
- *
- * This ViewModel retrieves the currently ringing alarm from the database, extracts
- * its expected QR code value, and verifies scanned QR codes against this expected value.
- * It also manages UI states for successful dismissal and scan mismatches.
- *
- * @property savedStateHandle Contains arguments passed to the destination, such as the alarm ID.
- * @property getAlarmByIdUseCase Use case to fetch the active alarm details.
- * @property toggleAlarmUseCase Use case to turn off one-time alarms once they ring.
- * @property dataStore The preferences data store for clearing the ringing state.
+ * ViewModel managing the active ringing alarm (or safe preview mode) and QR hold verification.
  */
 @HiltViewModel
 class RingingViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val getAlarmByIdUseCase: GetAlarmByIdUseCase,
     private val toggleAlarmUseCase: ToggleAlarmUseCase,
-    private val dataStore: AppPreferencesDataStore
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     private val alarmId: Int = savedStateHandle.get<Int>(AlarmConstants.EXTRA_ALARM_ID) ?: -1
+    val isPreview: Boolean = savedStateHandle.get<Boolean>(AlarmConstants.EXTRA_IS_PREVIEW) ?: false
+
+    val settings: StateFlow<AppSettings> = settingsRepository.observeSettings()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = AppSettings()
+        )
 
     private val _expectedQrValue = MutableStateFlow<String?>(null)
     val expectedQrValue: StateFlow<String?> = _expectedQrValue.asStateFlow()
 
-    private val _alarmLabel = MutableStateFlow("ALARM")
+    private val _alarmLabel = MutableStateFlow(if (isPreview) "MORNING ALARM" else "ALARM")
     val alarmLabel: StateFlow<String> = _alarmLabel.asStateFlow()
 
     private val _dismissed = MutableStateFlow(false)
     val dismissed: StateFlow<Boolean> = _dismissed.asStateFlow()
-
-    private val _scanMismatch = MutableStateFlow(false)
-    val scanMismatch: StateFlow<Boolean> = _scanMismatch.asStateFlow()
 
     private val _scanState = MutableStateFlow(ScanState.IDLE)
     val scanState: StateFlow<ScanState> = _scanState.asStateFlow()
@@ -74,12 +75,13 @@ class RingingViewModel @Inject constructor(
     private val _scanStatusText = MutableStateFlow("")
     val scanStatusText: StateFlow<String> = _scanStatusText.asStateFlow()
 
-    private var _accumulatedMs = 0L
-    private var _lastQrSeenTimestamp = 0L
+    private var accumulatedMs = 0L
+    private var lastQrSeenTimestamp = 0L
     private var progressJob: Job? = null
 
+    val analyzerExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+
     companion object {
-        const val HOLD_DURATION_MS = 7200L
         const val GRACE_PERIOD_MS = 1500L
         const val DROP_THRESHOLD_MS = 650L
         const val MIN_QR_AREA_PERCENT = 12f
@@ -87,13 +89,26 @@ class RingingViewModel @Inject constructor(
     }
 
     init {
-        if (alarmId != -1) {
+        if (!isPreview && alarmId != -1) {
             viewModelScope.launch {
                 val alarm = getAlarmByIdUseCase(alarmId)
                 if (alarm != null) {
                     _expectedQrValue.value = alarm.qrCodeValue
                     _alarmLabel.value = if (alarm.label.isNotBlank()) alarm.label.uppercase() else "ALARM"
-                    
+
+                    val now = System.currentTimeMillis()
+                    val scheduledCal = Calendar.getInstance().apply {
+                        timeInMillis = now
+                        set(Calendar.HOUR_OF_DAY, alarm.hour)
+                        set(Calendar.MINUTE, alarm.minute)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    if (scheduledCal.timeInMillis > now + 60_000L) {
+                        scheduledCal.add(Calendar.DAY_OF_YEAR, -1)
+                    }
+                    settingsRepository.setLastTriggeredAlarmScheduledAt(scheduledCal.timeInMillis)
+
                     // If one-time alarm, disable it
                     if (alarm.repeatDays == 0) {
                         toggleAlarmUseCase(alarmId, false)
@@ -113,31 +128,30 @@ class RingingViewModel @Inject constructor(
         _scanState.value = newState
         _scanStatusText.value = when (newState) {
             ScanState.IDLE -> ""
-            ScanState.WAITING_FOR_QR -> "Point camera at your QR code"
-            ScanState.HOLDING -> "Hold still..."
-            ScanState.GRACE -> "Hold still..."
-            ScanState.MISMATCH_FLASH -> "Wrong QR code!"
-            ScanState.DISMISSED -> "✓ Alarm dismissed"
+            ScanState.WAITING_FOR_QR -> if (isPreview) "Preview camera active" else "Point camera at your QR code"
+            ScanState.HOLDING -> "Hold steady..."
+            ScanState.GRACE -> "Hold steady..."
+            ScanState.MISMATCH_FLASH -> "Wrong QR code"
+            ScanState.DISMISSED -> "Alarm dismissed"
         }
     }
 
     fun onFrameAnalyzed(value: String?, areaPercent: Float) {
+        if (isPreview) return
         if (_expectedQrValue.value == null || _scanState.value == ScanState.DISMISSED) return
-
-        if (value == null || areaPercent < MIN_QR_AREA_PERCENT) {
-            return
-        }
+        if (value == null || areaPercent < MIN_QR_AREA_PERCENT) return
 
         if (value == _expectedQrValue.value) {
-            _lastQrSeenTimestamp = System.currentTimeMillis()
-            if (_scanState.value == ScanState.WAITING_FOR_QR || _scanState.value == ScanState.GRACE || _scanState.value == ScanState.MISMATCH_FLASH) {
+            lastQrSeenTimestamp = System.currentTimeMillis()
+            if (_scanState.value == ScanState.WAITING_FOR_QR ||
+                _scanState.value == ScanState.GRACE ||
+                _scanState.value == ScanState.MISMATCH_FLASH
+            ) {
                 updateScanState(ScanState.HOLDING)
                 startProgressTicker()
             }
-        } else {
-            if (_scanState.value == ScanState.WAITING_FOR_QR) {
-                updateScanState(ScanState.MISMATCH_FLASH)
-            }
+        } else if (_scanState.value == ScanState.WAITING_FOR_QR) {
+            updateScanState(ScanState.MISMATCH_FLASH)
         }
     }
 
@@ -150,14 +164,17 @@ class RingingViewModel @Inject constructor(
                 val now = System.currentTimeMillis()
                 val delta = now - lastTick
                 lastTick = now
-                
-                val timeSinceLastQr = now - _lastQrSeenTimestamp
-                
+
+                val timeSinceLastQr = now - lastQrSeenTimestamp
+                val holdDurationMs = settings.value.qrHoldDurationMs
+
                 if (timeSinceLastQr > DROP_THRESHOLD_MS) {
                     if (_scanState.value == ScanState.HOLDING) {
                         updateScanState(ScanState.GRACE)
-                    } else if (_scanState.value == ScanState.GRACE && timeSinceLastQr > (DROP_THRESHOLD_MS + GRACE_PERIOD_MS)) {
-                        _accumulatedMs = 0
+                    } else if (_scanState.value == ScanState.GRACE &&
+                        timeSinceLastQr > (DROP_THRESHOLD_MS + GRACE_PERIOD_MS)
+                    ) {
+                        accumulatedMs = 0L
                         _scanProgress.value = 0f
                         updateScanState(ScanState.WAITING_FOR_QR)
                         break
@@ -166,9 +183,9 @@ class RingingViewModel @Inject constructor(
                     if (_scanState.value == ScanState.GRACE) {
                         updateScanState(ScanState.HOLDING)
                     }
-                    _accumulatedMs += delta
-                    _scanProgress.value = _accumulatedMs.toFloat() / HOLD_DURATION_MS
-                    if (_accumulatedMs >= HOLD_DURATION_MS) {
+                    accumulatedMs += delta
+                    _scanProgress.value = (accumulatedMs.toFloat() / holdDurationMs).coerceIn(0f, 1f)
+                    if (accumulatedMs >= holdDurationMs) {
                         updateScanState(ScanState.DISMISSED)
                         _dismissed.value = true
                         break
@@ -188,14 +205,6 @@ class RingingViewModel @Inject constructor(
         _dismissed.value = true
     }
 
-    fun onDismissedComplete() {
-        viewModelScope.launch {
-            dataStore.setCurrentlyRingingAlarmId(null)
-        }
-    }
-
-    val analyzerExecutor = Executors.newSingleThreadExecutor()
-
     fun getBarcodeAnalyzer(): ImageAnalysis.Analyzer {
         val barcodeScanner = BarcodeScanning.getClient(
             BarcodeScannerOptions.Builder()
@@ -210,19 +219,19 @@ class RingingViewModel @Inject constructor(
                 val frameWidth = if (rotation == 90 || rotation == 270) imageProxy.height else imageProxy.width
                 val frameHeight = if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height
                 val frameArea = (frameWidth * frameHeight).toFloat()
-                
+
                 barcodeScanner.process(image)
                     .addOnSuccessListener { barcodes ->
                         val barcode = barcodes.firstOrNull()
                         val value = barcode?.rawValue
                         var areaPercent = 0f
-                        
+
                         val boundingBox = barcode?.boundingBox
-                        if (boundingBox != null && frameArea > 0) {
+                        if (boundingBox != null && frameArea > 0f) {
                             val barcodeArea = boundingBox.width().toFloat() * boundingBox.height().toFloat()
                             areaPercent = (barcodeArea / frameArea) * 100f
                         }
-                        
+
                         onFrameAnalyzed(value, areaPercent)
                     }
                     .addOnCompleteListener {
@@ -232,5 +241,11 @@ class RingingViewModel @Inject constructor(
                 imageProxy.close()
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        progressJob?.cancel()
+        analyzerExecutor.shutdown()
     }
 }

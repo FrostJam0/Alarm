@@ -9,27 +9,33 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.alarm.app.presentation.theme.HairlineBorderActive
+import com.alarm.app.presentation.theme.ObsidianSurfaceElevated
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
@@ -38,22 +44,22 @@ import com.google.accompanist.permissions.rememberMultiplePermissionsState
 @Composable
 fun PermissionsBanner(
     modifier: Modifier = Modifier,
-    onAllPermissionsGranted: () -> Unit
+    onAllPermissionsChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    val permissionsToRequest = mutableListOf(Manifest.permission.CAMERA)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
+    val permissionsToRequest = buildList {
+        add(Manifest.permission.CAMERA)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            add(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     val permissionState = rememberMultiplePermissionsState(permissionsToRequest)
-    
-    var exactAlarmGranted by remember { 
-        mutableStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) alarmManager.canScheduleExactAlarms() else true
-        )
+
+    var exactAlarmGranted by remember {
+        mutableStateOf(alarmManager.canScheduleExactAlarms())
     }
 
     val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -68,7 +74,11 @@ fun PermissionsBanner(
     val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     var canUseFullScreenIntent by remember {
         mutableStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) notificationManager.canUseFullScreenIntent() else true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                notificationManager.canUseFullScreenIntent()
+            } else {
+                true
+            }
         )
     }
 
@@ -76,10 +86,16 @@ fun PermissionsBanner(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                exactAlarmGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) alarmManager.canScheduleExactAlarms() else true
-                isIgnoringBatteryOptimizations = powerManager.isIgnoringBatteryOptimizations(context.packageName)
+                exactAlarmGranted = alarmManager.canScheduleExactAlarms()
+                isIgnoringBatteryOptimizations =
+                    powerManager.isIgnoringBatteryOptimizations(context.packageName)
                 canDrawOverlays = Settings.canDrawOverlays(context)
-                canUseFullScreenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) notificationManager.canUseFullScreenIntent() else true
+                canUseFullScreenIntent =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        notificationManager.canUseFullScreenIntent()
+                    } else {
+                        true
+                    }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -88,133 +104,116 @@ fun PermissionsBanner(
         }
     }
 
-    val cameraGranted = permissionState.permissions.find { it.permission == Manifest.permission.CAMERA }?.status?.isGranted == true
+    val cameraGranted = permissionState.permissions
+        .find { it.permission == Manifest.permission.CAMERA }
+        ?.status
+        ?.isGranted == true
 
-    LaunchedEffect(permissionState.allPermissionsGranted, exactAlarmGranted, isIgnoringBatteryOptimizations, canDrawOverlays, canUseFullScreenIntent) {
-        if (permissionState.allPermissionsGranted && exactAlarmGranted && isIgnoringBatteryOptimizations && canDrawOverlays && canUseFullScreenIntent) {
-            onAllPermissionsGranted()
-        }
+    val allGranted = permissionState.allPermissionsGranted &&
+        exactAlarmGranted &&
+        isIgnoringBatteryOptimizations &&
+        canDrawOverlays &&
+        canUseFullScreenIntent
+
+    LaunchedEffect(allGranted) {
+        onAllPermissionsChanged(allGranted)
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    if (allGranted) return
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         if (!permissionState.allPermissionsGranted) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = if (!cameraGranted) "Camera permission is required to dismiss alarms." else "Notifications are required to show alarms.",
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-                Button(
-                    onClick = { permissionState.launchMultiplePermissionRequest() },
-                    modifier = Modifier.padding(top = 8.dp)
-                ) {
-                    Text("Grant Permissions")
-                }
-            }
+            PermissionPromptCard(
+                message = if (!cameraGranted) {
+                    "Camera permission is required to dismiss alarms."
+                } else {
+                    "Notifications are required to show alarms."
+                },
+                actionLabel = "Grant Permissions",
+                onAction = { permissionState.launchMultiplePermissionRequest() }
+            )
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmGranted) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.tertiaryContainer)
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = "Exact alarm permission is needed to fire alarms precisely on time.",
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-                Button(
-                    onClick = {
-                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                            data = Uri.parse("package:${context.packageName}")
-                        }
-                        context.startActivity(intent)
-                    },
-                    modifier = Modifier.padding(top = 8.dp)
-                ) {
-                    Text("Grant Exact Alarm")
-                }
-            }
-        }
-        if (!isIgnoringBatteryOptimizations) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = "Please disable battery optimization and enable AutoStart to ensure alarms ring reliably.",
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Row {
-                    Button(
-                        onClick = {
-                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            }
-                            context.startActivity(intent)
-                        },
-                        modifier = Modifier.padding(top = 8.dp)
-                    ) {
-                        Text("Disable Optimization")
+        if (!exactAlarmGranted) {
+            PermissionPromptCard(
+                message = "Exact alarm permission is needed to fire alarms precisely on time.",
+                actionLabel = "Grant Exact Alarm",
+                onAction = {
+                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        data = Uri.parse("package:${context.packageName}")
                     }
+                    context.startActivity(intent)
                 }
-            }
+            )
+        }
+
+        if (!isIgnoringBatteryOptimizations) {
+            PermissionPromptCard(
+                message = "Disable battery optimization so alarms ring reliably in deep sleep.",
+                actionLabel = "Disable Optimization",
+                onAction = {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                    context.startActivity(intent)
+                }
+            )
         }
 
         if (!canDrawOverlays) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.tertiaryContainer)
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = "Please allow drawing over other apps to ensure alarms can wake the screen.",
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-                Button(
-                    onClick = {
-                        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
-                            data = Uri.parse("package:${context.packageName}")
-                        }
-                        context.startActivity(intent)
-                    },
-                    modifier = Modifier.padding(top = 8.dp)
-                ) {
-                    Text("Allow Overlay")
+            PermissionPromptCard(
+                message = "Allow display over other apps so alarms wake the screen.",
+                actionLabel = "Allow Overlay",
+                onAction = {
+                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                    context.startActivity(intent)
                 }
-            }
+            )
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !canUseFullScreenIntent) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = "Full-screen notifications must be enabled for alarms to wake your screen.",
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-                Button(
-                    onClick = {
-                        val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                            data = Uri.fromParts("package", context.packageName, null)
-                        }
-                        context.startActivity(intent)
-                    },
-                    modifier = Modifier.padding(top = 8.dp)
-                ) {
-                    Text("Enable Full-Screen Notifications")
+            PermissionPromptCard(
+                message = "Full-screen notifications must be enabled for alarms to wake your screen.",
+                actionLabel = "Enable Full-Screen Notifications",
+                onAction = {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                    context.startActivity(intent)
                 }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionPromptCard(
+    message: String,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    Surface(
+        color = ObsidianSurfaceElevated,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, HairlineBorderActive),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(onClick = onAction) {
+                Text(actionLabel)
             }
         }
     }

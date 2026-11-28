@@ -52,7 +52,7 @@ data class QrLibraryUiState(
  * @property generateAndRegisterQrCodeUseCase Use case for generating and saving a new QR code.
  * @property renameQrCodeUseCase Use case for changing the name of an existing QR code.
  * @property deleteQrCodeUseCase Use case for removing a QR code from the database.
- * @property getQrCodesUsedByAlarmsUseCase Use case for counting how many alarms use a specific QR code.
+ * @property alarmRepository Repository for observing alarm links per QR code.
  */
 @HiltViewModel
 class QrLibraryViewModel @Inject constructor(

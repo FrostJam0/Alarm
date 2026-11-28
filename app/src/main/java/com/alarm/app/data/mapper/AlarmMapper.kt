@@ -19,6 +19,8 @@ fun AlarmEntity.toDomain(): Alarm {
         qrCodeId = qrCodeId,
         qrCodeValue = qrCodeValue,
         ringtoneUri = ringtoneUri,
+        groupId = groupId,
+        sortOrder = sortOrder,
         createdAt = createdAt,
         updatedAt = updatedAt
     )
@@ -40,6 +42,8 @@ fun Alarm.toEntity(): AlarmEntity {
         qrCodeId = qrCodeId,
         qrCodeValue = qrCodeValue,
         ringtoneUri = ringtoneUri,
+        groupId = groupId,
+        sortOrder = sortOrder,
         createdAt = createdAt,
         updatedAt = updatedAt
     )

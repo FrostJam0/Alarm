@@ -31,6 +31,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -285,8 +286,14 @@ class AlarmService : Service() {
      */
     override fun onDestroy() {
         super.onDestroy()
-        mediaPlayer?.stop()
-        mediaPlayer?.release()
+        scope.cancel()
+
+        runCatching {
+            mediaPlayer?.stop()
+        }
+        runCatching {
+            mediaPlayer?.release()
+        }
         mediaPlayer = null
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -300,7 +307,7 @@ class AlarmService : Service() {
             screenWakeLock?.release()
         }
         screenWakeLock = null
-        
+
         WakeLockManager.release()
     }
 

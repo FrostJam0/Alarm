@@ -27,4 +27,7 @@ object AlarmConstants {
 
     /** Action sent to AlarmService to bring RingingActivity back to the foreground. */
     const val ACTION_BRING_TO_FRONT = "com.alarm.app.action.BRING_TO_FRONT"
+
+    /** Extra flag indicating RingingActivity was launched in non-destructive preview mode. */
+    const val EXTRA_IS_PREVIEW = "extra_is_preview"
 }

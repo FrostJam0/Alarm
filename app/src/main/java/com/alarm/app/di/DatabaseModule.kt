@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.alarm.app.data.db.AlarmDao
 import com.alarm.app.data.db.AlarmDatabase
+import com.alarm.app.data.db.AlarmGroupDao
 import com.alarm.app.data.db.QrCodeDao
 import dagger.Module
 import dagger.Provides
@@ -19,12 +20,6 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
-    /**
-     * Provides a singleton instance of the [AlarmDatabase].
-     *
-     * @param context The application context provided by Hilt.
-     * @return The initialized Room [AlarmDatabase] instance.
-     */
     @Provides
     @Singleton
     fun provideAlarmDatabase(
@@ -34,27 +29,23 @@ object DatabaseModule {
             context,
             AlarmDatabase::class.java,
             "alarm.db"
-        ).build()
+        )
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .build()
     }
 
-    /**
-     * Provides a singleton instance of [AlarmDao] for accessing alarm-related data.
-     *
-     * @param database The [AlarmDatabase] instance.
-     * @return The [AlarmDao] extracted from the database.
-     */
     @Provides
     @Singleton
     fun provideAlarmDao(database: AlarmDatabase): AlarmDao {
         return database.alarmDao()
     }
 
-    /**
-     * Provides a singleton instance of [QrCodeDao] for accessing QR code-related data.
-     *
-     * @param database The [AlarmDatabase] instance.
-     * @return The [QrCodeDao] extracted from the database.
-     */
+    @Provides
+    @Singleton
+    fun provideAlarmGroupDao(database: AlarmDatabase): AlarmGroupDao {
+        return database.alarmGroupDao()
+    }
+
     @Provides
     @Singleton
     fun provideQrCodeDao(database: AlarmDatabase): QrCodeDao {

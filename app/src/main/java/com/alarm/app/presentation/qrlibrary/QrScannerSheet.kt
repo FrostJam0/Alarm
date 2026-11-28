@@ -4,6 +4,8 @@ import android.util.Size
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
@@ -13,12 +15,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.alarm.app.presentation.theme.ObsidianSurface
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -26,14 +30,8 @@ import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 
 /**
- * A bottom sheet containing a camera preview for scanning QR codes.
- *
- * Uses CameraX and ML Kit Barcode Scanning to continuously analyze frames
- * from the camera and detect QR codes. Once a QR code is detected, it returns
- * the decoded value via the provided callback.
- *
- * @param onDismiss Callback invoked when the sheet should be closed manually.
- * @param onQrScanned Callback invoked with the decoded string value when a QR code is successfully scanned.
+ * Bottom sheet camera preview for scanning and registering a QR code.
+ * Properly shuts down the analyzer executor when dismissed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,8 +40,18 @@ fun QrScannerSheet(
     onQrScanned: (String) -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    DisposableEffect(Unit) {
+        onDispose {
+            analyzerExecutor.shutdown()
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -52,7 +60,9 @@ fun QrScannerSheet(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
-                    val previewView = PreviewView(ctx)
+                    val previewView = PreviewView(ctx).apply {
+                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                    }
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
 
                     cameraProviderFuture.addListener({
@@ -67,15 +77,27 @@ fun QrScannerSheet(
                                 .build()
                         )
 
+                        val resolutionSelector = ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    Size(1280, 720),
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                )
+                            )
+                            .build()
+
                         val imageAnalyzer = ImageAnalysis.Builder()
-                            .setTargetResolution(Size(1280, 720))
+                            .setResolutionSelector(resolutionSelector)
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .build()
                             .also { analysis ->
-                                analysis.setAnalyzer(Executors.newSingleThreadExecutor()) { imageProxy ->
+                                analysis.setAnalyzer(analyzerExecutor) { imageProxy ->
                                     val mediaImage = imageProxy.image
                                     if (mediaImage != null) {
-                                        val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                                        val image = InputImage.fromMediaImage(
+                                            mediaImage,
+                                            imageProxy.imageInfo.rotationDegrees
+                                        )
                                         barcodeScanner.process(image)
                                             .addOnSuccessListener { barcodes ->
                                                 barcodes.firstOrNull()?.rawValue?.let { value ->
