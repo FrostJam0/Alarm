@@ -16,14 +16,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.alarm.app.presentation.components.keyboard.AppKeyboardDialog
+import com.alarm.app.presentation.components.keyboard.AppTextField
 import com.alarm.app.presentation.theme.HairlineBorder
 import com.alarm.app.presentation.theme.ObsidianSurface
 import com.alarm.app.presentation.theme.ObsidianSurfaceElevated
@@ -165,12 +165,16 @@ fun QrLibraryScreen(
     }
 
     if (showNameDialog) {
-        AlertDialog(
+        AppKeyboardDialog(
             onDismissRequest = { showNameDialog = false },
-            containerColor = ObsidianSurface,
-            title = { Text(if (isGenerating) "Name new QR Code" else "Name scanned QR Code") },
+            title = {
+                Text(
+                    text = if (isGenerating) "Name new QR Code" else "Name scanned QR Code",
+                    style = MaterialTheme.typography.headlineSmall
+                )
+            },
             text = {
-                OutlinedTextField(
+                AppTextField(
                     value = newQrName,
                     onValueChange = { newQrName = it },
                     label = { Text("Location (e.g. Bathroom)") },

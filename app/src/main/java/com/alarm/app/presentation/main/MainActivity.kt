@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.alarm.app.domain.model.AppSettings
 import com.alarm.app.domain.repository.SettingsRepository
+import com.alarm.app.presentation.components.keyboard.AppKeyboardHost
 import com.alarm.app.presentation.navigation.AppNavGraph
 import com.alarm.app.presentation.theme.AlarmTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -51,7 +52,9 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppNavGraph()
+                    AppKeyboardHost(modifier = Modifier.fillMaxSize()) {
+                        AppNavGraph()
+                    }
                 }
             }
         }

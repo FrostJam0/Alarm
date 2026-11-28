@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -43,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -65,7 +63,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -76,6 +73,7 @@ import com.alarm.app.domain.model.GlassStyle
 import com.alarm.app.domain.usecase.guard.ReflectiveSentenceLibrary
 import com.alarm.app.presentation.components.LiquidGlassSurface
 import com.alarm.app.presentation.components.formatAlarmTime
+import com.alarm.app.presentation.components.keyboard.AppTextField
 import com.alarm.app.presentation.ringing.RingingActivity
 import com.alarm.app.presentation.theme.HairlineBorder
 import com.alarm.app.presentation.theme.HairlineBorderActive
@@ -183,7 +181,7 @@ fun SettingsScreen(
                         colors = minimalSliderColors()
                     )
 
-                    OutlinedTextField(
+                    AppTextField(
                         value = tapInput,
                         onValueChange = { raw ->
                             val filtered = raw.filter { it.isDigit() }
@@ -199,7 +197,7 @@ fun SettingsScreen(
                                 "Exact tap count (${AppSettings.MIN_EMERGENCY_TAPS}-${AppSettings.MAX_EMERGENCY_TAPS})"
                             )
                         },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        numericOnly = true,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -274,7 +272,7 @@ fun SettingsScreen(
                         exit = shrinkVertically() + fadeOut()
                     ) {
                         Column(modifier = Modifier.padding(top = 12.dp)) {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = windowInput,
                                 onValueChange = { raw ->
                                     val filtered = raw.filter { it.isDigit() }
@@ -291,7 +289,7 @@ fun SettingsScreen(
                                         "Active when an alarm is within ${settings.backupGuardWindowMinutes} min after a preceding enabled or recently rung alarm"
                                     )
                                 },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                numericOnly = true,
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )

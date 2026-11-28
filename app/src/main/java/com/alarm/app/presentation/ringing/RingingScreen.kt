@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -399,10 +400,10 @@ fun RingingScreen(
                     .fillMaxSize()
                     .padding(6.dp)
             ) {
-                val targetTaps = settings.emergencyTapCount
+                val targetTaps by rememberUpdatedState(settings.emergencyTapCount)
                 val activeClickCount by ActiveAlarmState.clickCount.collectAsState()
-                var previewClickCount by remember { mutableIntStateOf(0) }
-                val clickCount = if (isPreview) previewClickCount else activeClickCount
+                val previewClickCountState = remember { mutableIntStateOf(0) }
+                val clickCount = if (isPreview) previewClickCountState.intValue else activeClickCount
 
                 val savedPercentX by ActiveAlarmState.buttonPercentX.collectAsState()
                 val savedPercentY by ActiveAlarmState.buttonPercentY.collectAsState()
@@ -434,13 +435,18 @@ fun RingingScreen(
                         .offset(x = offsetX, y = offsetY)
                         .size(buttonSize)
                         .scale(if (visualConfig.isEnhancedAnimations) buttonScale else 1f)
-                        .pointerInput(targetTaps, maxWidth, maxHeight) {
+                        .pointerInput(isPreview, maxWidth, maxHeight) {
                             detectTapGestures(
                                 onTap = {
                                     tapPulseToggle = true
-                                    val nextCount = clickCount + 1
+                                    val currentCount = if (isPreview) {
+                                        previewClickCountState.intValue
+                                    } else {
+                                        ActiveAlarmState.clickCount.value
+                                    }
+                                    val nextCount = currentCount + 1
                                     if (isPreview) {
-                                        previewClickCount = nextCount
+                                        previewClickCountState.intValue = nextCount
                                     } else {
                                         ActiveAlarmState.clickCount.value = nextCount
                                     }

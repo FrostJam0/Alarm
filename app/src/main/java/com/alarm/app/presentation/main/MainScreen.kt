@@ -21,14 +21,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -59,6 +57,8 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.alarm.app.domain.model.Alarm
 import com.alarm.app.domain.model.AlarmGroup
+import com.alarm.app.presentation.components.keyboard.AppKeyboardDialog
+import com.alarm.app.presentation.components.keyboard.AppTextField
 import com.alarm.app.presentation.create.AlarmCreateBottomSheet
 import com.alarm.app.presentation.theme.HairlineBorder
 import com.alarm.app.presentation.theme.ObsidianSurface
@@ -399,14 +399,16 @@ fun MainScreen(
 
     if (showCreateGroupDialog) {
         val editingGroup = groupToRename
-        AlertDialog(
+        AppKeyboardDialog(
             onDismissRequest = { showCreateGroupDialog = false },
-            containerColor = ObsidianSurface,
             title = {
-                Text(if (editingGroup == null) "New Alarm Group" else "Rename Group")
+                Text(
+                    text = if (editingGroup == null) "New Alarm Group" else "Rename Group",
+                    style = MaterialTheme.typography.headlineSmall
+                )
             },
             text = {
-                OutlinedTextField(
+                AppTextField(
                     value = groupNameInput,
                     onValueChange = { groupNameInput = it },
                     label = { Text("Group name (e.g. Morning)") },

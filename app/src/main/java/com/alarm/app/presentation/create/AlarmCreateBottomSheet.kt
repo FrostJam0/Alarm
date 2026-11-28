@@ -24,7 +24,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +46,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.alarm.app.domain.model.Alarm
 import com.alarm.app.domain.model.QrCode
 import com.alarm.app.presentation.components.formatAlarmTime
+import com.alarm.app.presentation.components.keyboard.AppKeyboardDialog
+import com.alarm.app.presentation.components.keyboard.AppSheetKeyboardHost
+import com.alarm.app.presentation.components.keyboard.AppTextField
 import com.alarm.app.presentation.theme.HairlineBorder
 import com.alarm.app.presentation.theme.ObsidianSurface
 import com.alarm.app.presentation.theme.ObsidianSurfaceElevated
@@ -129,7 +131,8 @@ fun AlarmCreateBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = ObsidianSurface
     ) {
-        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        AppSheetKeyboardHost {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(
                 text = if (existingAlarm == null) "New Alarm" else "Edit Alarm",
                 style = MaterialTheme.typography.headlineSmall
@@ -163,7 +166,7 @@ fun AlarmCreateBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            OutlinedTextField(
+            AppTextField(
                 value = label,
                 onValueChange = { label = it },
                 label = { Text("Label") },
@@ -271,7 +274,8 @@ fun AlarmCreateBottomSheet(
                 Text("Save Alarm")
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+        }
         }
     }
 
@@ -312,12 +316,11 @@ fun AlarmCreateBottomSheet(
     }
 
     if (showNewGroupDialog) {
-        AlertDialog(
+        AppKeyboardDialog(
             onDismissRequest = { showNewGroupDialog = false },
-            containerColor = ObsidianSurface,
-            title = { Text("New Group") },
+            title = { Text("New Group", style = MaterialTheme.typography.headlineSmall) },
             text = {
-                OutlinedTextField(
+                AppTextField(
                     value = newGroupName,
                     onValueChange = { newGroupName = it },
                     label = { Text("Group name") },
